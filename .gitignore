@@ -1,0 +1,21 @@
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+
+# Program output
+output/
+*.avi
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

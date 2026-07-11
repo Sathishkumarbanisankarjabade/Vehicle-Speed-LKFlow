@@ -1,0 +1,4 @@
+# Pinned to the versions used for the measured run on 2026-07-12.
+# Any recent OpenCV 4.x/5.x + NumPy should also work.
+opencv-python==5.0.0
+numpy==2.2.6
