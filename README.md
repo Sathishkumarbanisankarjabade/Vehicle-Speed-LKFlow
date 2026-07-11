@@ -1,130 +1,191 @@
-# Estimate Speed of Vehicles on Highway Using Lucas–Kanade Optical Flow
+# Vehicle Speed Estimation with Lucas–Kanade Optical Flow
 
-## Project Overview
-This project estimates the speed of vehicles on highways using the **Lucas–Kanade Optical Flow** method. Optical flow represents the apparent motion of objects, surfaces, and edges between consecutive video frames. By analyzing this motion, the system estimates the speed of moving vehicles from a recorded video or a live webcam feed.
+Estimate the **relative motion / speed of vehicles** on a highway from a single
+monocular video, using classic **Shi–Tomasi feature detection + sparse
+Lucas–Kanade optical flow** — no deep learning, no GPU required.
 
----
+![Demo](docs/vehicle-speed-demo.gif)
 
-## Table of Contents
-- [Introduction](#introduction)
-- [Features](#features)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Flowchart](#flowchart)
-- [Contributing](#contributing)
-- [License](#license)
-- [Contact](#contact)
+> The overlay shows tracked corner features (red points), their frame-to-frame
+> motion vectors (green), and the mean scene speed in km/h (top-left).
 
 ---
 
-## Introduction
-In this project, the **Lucas–Kanade optical flow** technique is used to capture and analyze the motion of vehicles in video frames.
+## Problem statement
 
-The overall workflow is as follows:
+Traffic cameras produce plain video with no per-vehicle speed labels. A
+lightweight, classical computer-vision pipeline can estimate the **apparent
+motion** of vehicles directly from pixel displacement, without training data or
+a detector — useful as a low-cost baseline or teaching example for optical flow.
 
-### 1. Capturing Video Frames
-The program reads frames either from:
-- a pre-recorded video file, or
-- a live webcam feed
+## Objectives
 
-These frames are used as the input for motion analysis.
+- Track feature points across consecutive frames with Lucas–Kanade optical flow.
+- Convert mean pixel displacement into an (uncalibrated) km/h figure.
+- Run headless, write an annotated output video, and log honest per-frame metrics.
 
-### 2. Perspective Transformation
-A perspective transformation can be applied to convert the road view into a **bird’s-eye view**. This helps reduce distortion caused by camera angle and makes the vehicle motion easier to analyze.
+## Key features
 
-### 3. Optical Flow Calculation
-The Lucas–Kanade optical flow method is used to detect motion between consecutive frames. It calculates the movement of feature points across frames and provides motion vectors.
+- Shi–Tomasi corner detection (`cv.goodFeaturesToTrack`, up to 100 corners).
+- Sparse **Lucas–Kanade** optical flow (`cv.calcOpticalFlowPyrLK`, 50×50 window, 2 pyramid levels).
+- Mean-displacement → km/h estimate with an outlier band filter (2–7 px).
+- Optional **bird's-eye perspective transform**.
+- Video-file **or** webcam input.
+- Headless annotated-video writer + **per-frame metrics CSV**.
 
-### 4. Speed Estimation
-Using the calculated motion vectors, the speed of the vehicles is estimated. The displacement of tracked points over time is converted into vehicle speed.
+## Technical architecture / pipeline
 
----
+```
+video frame ─► grayscale ─► Shi-Tomasi corners (prev frame)
+                                  │
+                                  ▼
+                    Lucas-Kanade sparse optical flow  ─► matched (old, new) points
+                                  │
+                                  ▼
+              filter displacements to 2–7 px band ─► mean px displacement
+                                  │
+                                  ▼
+        speed_kmh = mean_disp × fps × METER_PER_PIXEL × 3.6  (uncalibrated)
+                                  │
+                                  ▼
+              overlay tracks + speed text ─► annotated video / metrics CSV
+```
 
-## Features
-- Vehicle speed estimation from highway video
-- Uses **Lucas–Kanade Optical Flow**
-- Supports video file input
-- Supports webcam input
-- Optional perspective transformation
-- Visualizes motion tracking on frames
+## Tech stack
 
----
+Python 3.10 · OpenCV (`opencv-python`) · NumPy · FFmpeg (evidence only)
+
+## Repository structure
+
+```text
+Vehicle-Speed-LKFlow/
+├── main.py                 # Full pipeline (CLI)
+├── data/                   # Sample highway videos
+│   └── cars_on_highway.mp4
+├── docs/                   # Demo GIF + screenshots
+├── project_flowchart.png
+├── requirements.txt
+├── LICENSE
+└── README.md
+```
 
 ## Installation
 
-### 1. Clone the repository
+```bash
+git clone https://github.com/Sathishkumarbanisankarjabade/Vehicle-Speed-LKFlow.git
+cd Vehicle-Speed-LKFlow
 
-    git clone https://github.com/Banisankar/Estimate_Speed_of_Vehicles_on_Highway_Using_Lucas_Kanade_OpticalFlow.git
-    cd Estimate_Speed_of_Vehicles_on_Highway_Using_Lucas_Kanade_OpticalFlow
+python3 -m venv venv
+source venv/bin/activate         # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+```
 
-### 2. Create and activate a virtual environment
+## Environment requirements
 
-    python3 -m venv venv
-    source venv/bin/activate
+- Python 3.10+
+- OpenCV 4.x or 5.x, NumPy
+- A display is **only** needed for `--display`; the default run is fully headless.
 
-### 3. Install dependencies
+## Step-by-step execution
 
-If you have a `requirements.txt` file, run:
+Headless run on the bundled sample, writing an annotated video + metrics CSV:
 
-    pip install -r requirements.txt
+```bash
+python main.py \
+  --input_file data/cars_on_highway.mp4 \
+  --output_file_name output/annotated.mp4 \
+  --metrics_csv output/metrics.csv
+```
 
-If not, install the required packages manually:
+Live preview window (needs a display):
 
-    pip install opencv-python numpy
+```bash
+python main.py --input_file data/cars_on_highway.mp4 --display
+```
 
----
+Webcam, with the bird's-eye transform, first 300 frames only:
 
-## Usage
+```bash
+python main.py --webcam --transform --max_frames 300
+```
 
-### Run with a video file
+Show all options:
 
-    python main.py --input_file data/videos/test_video_1.mp4 --webcam 0
+```bash
+python main.py -h
+```
 
-### Run with another video
+## Example inputs / outputs
 
-    python main.py --input_file data/videos/cars_on_highway.mp4 --webcam 0
+| Raw input frame | Processed frame (features + speed) |
+|---|---|
+| ![raw](docs/raw-frame.png) | ![processed](docs/processed-frame.png) |
 
-### Run with webcam
+## Measured metrics
 
-    python main.py --webcam 1
+Measured on 2026-07-12, Intel Core i7-14650HX, **CPU-only OpenCV**, on the
+bundled `data/cars_on_highway.mp4`.
 
-### Show help
+| Metric | Value | Source |
+|---|---|---|
+| Input resolution | 1280 × 720 | ffprobe |
+| Input FPS | 29.97 | ffprobe / program |
+| Frames processed | 715 | program summary |
+| Tracked features / frame | mean 70.9, std 22.5 | `metrics.csv` → `features_tracked` |
+| Processing time / frame (core) | 8.28 ms | `metrics.csv` → `proc_ms` |
+| Compute-only throughput | ~120 FPS | 1000 / mean proc_ms |
+| Estimated speed (uncalibrated) | min 0.0 · median 34.7 · max 75.2 km/h | `metrics.csv` → `speed_kmh` |
 
-    python main.py -h
+`proc_ms` times only the feature-detection + optical-flow core, excluding
+decode / draw / encode, so it is a compute-only figure, not real-time
+end-to-end FPS.
 
----
+## Methodology / algorithms
 
-## Flowchart
+1. Convert each frame to grayscale.
+2. Detect up to 100 Shi–Tomasi corners on the previous frame.
+3. Track them into the current frame with pyramidal Lucas–Kanade optical flow.
+4. Keep only successfully tracked points (`status == 1`).
+5. Compute per-point displacement, keep the 2–7 px band (rejects near-static
+   background and gross outliers), average it.
+6. Scale to km/h with `fps` and a fixed `METER_PER_PIXEL`.
 
-If your flowchart image is saved as `project_flowchart.png` in the project folder, GitHub will display it with the line below:
+## Limitations & failure cases
 
-![Project Flowchart](project_flowchart.png)
+- **No ground truth** exists for this video, so **no accuracy (MAE/RMSE) is or
+  can be reported** — only measured pixel motion and *relative* km/h.
+- **Uncalibrated:** `METER_PER_PIXEL = 0.1` is a placeholder, not a scene
+  calibration. Absolute km/h values are **not** metric truth.
+- **Single video / single viewpoint**; the perspective-transform points are
+  hardcoded to one camera geometry.
+- **Sparse-flow, small-motion assumption:** Lucas–Kanade assumes small,
+  locally-constant motion; fast vehicles or large frame gaps break it.
+- **Scene-level, not per-vehicle:** one averaged speed per frame, not a speed
+  per tracked car.
+- Features are recomputed every frame, so tracks are frame-to-frame, not
+  long-lived trajectories.
 
----
+## Potential improvements
 
-## Contributing
-Contributions are welcome.
+- Calibrate `METER_PER_PIXEL` from a known real-world reference length.
+- Add a vehicle detector (e.g. YOLO) to report **per-vehicle** speeds.
+- Persist feature tracks across multiple frames for smoother trajectories.
+- Evaluate against a labelled dataset to produce real accuracy numbers.
 
-To contribute:
-1. Fork the repository
-2. Create a new branch
-3. Make your changes
-4. Commit your changes
-5. Push to your branch
-6. Open a pull request
+## Skills demonstrated
 
-For major changes, please open an issue first to discuss your ideas.
+Classical computer vision (Shi–Tomasi, Lucas–Kanade optical flow), OpenCV,
+NumPy, perspective transforms, CLI tooling, headless video I/O, honest
+measurement and reporting.
 
----
+## Author
+
+**Sathish Kumar Bani Sankar Jabade** — M.Eng. Robotics, DIT Campus Cham
+- GitHub: https://github.com/Sathishkumarbanisankarjabade
+- LinkedIn: https://www.linkedin.com/in/sathishjabade
+- Portfolio: https://sathish-portfolio-five.vercel.app/
+- Email: jabadesbanisankar@gmail.com
 
 ## License
-This project is open source.  
-Currently, no formal license file has been added.
 
----
-
-## Contact
-For questions, suggestions, or feedback:
-
-- **GitHub:** [Banisankar](https://github.com/Banisankar)
-- **Email:** jabadesbanisankar@gmail.com
+Released under the [MIT License](LICENSE).
